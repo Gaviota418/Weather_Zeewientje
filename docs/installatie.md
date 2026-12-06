@@ -33,12 +33,14 @@ Vereist Weg A met toegang **Anyone**.
 
 1. Repository → Settings → Pages → Source: *Deploy from a branch* → Branch `main` / `(root)` → Save.
 2. Open `https://gaviota418.github.io/Weather_Zeewientje/`.
-3. Klap **Instellingen** open, plak je `/exec`-URL → *Opslaan en laden*.
-   (Of open de pagina met `?api=<je /exec-URL>` erachter.)
+3. Zet je `/exec`-URL in `config.js` (`window.ZW_API = "…/exec";`). Dan kent de app hem meteen, op elk toestel.
+   (Of klap **Instellingen** open en plak hem daar, of open de pagina met `?api=<je /exec-URL>` erachter.)
 4. Zet de app met eigen icoon op je toestel:
    - **iPad/iPhone:** Safari → Delen → *Zet op beginscherm*.
    - **Mac:** Safari → Archief → *Voeg toe aan Dock*.
-5. Open de app vanaf het beginscherm of de Dock en plak de `/exec`-URL nog één keer onder **Instellingen**. Een app op het beginscherm of in de Dock onthoudt zijn eigen instellingen, los van Safari.
+5. Staat de URL in `config.js`, dan hoef je niets meer in te vullen. Anders plak je hem nog één keer onder **Instellingen**: een app op het beginscherm of in de Dock onthoudt zijn eigen instellingen, los van Safari.
+
+Voordeel van Weg B: de app zelf komt van GitHub. Bij een update van de app hoef je in Apps Script niets te plakken; alleen als `Api.gs` verandert, plak je dat ene (kleine) bestand. Dankzij `sw.js` opent de app ook zonder netwerk, met de laatst opgehaalde data.
 
 ## Problemen
 
