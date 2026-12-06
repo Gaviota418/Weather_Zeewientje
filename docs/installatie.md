@@ -13,8 +13,10 @@ De app bestaat uit twee delen:
 
    Verwijder andere .gs- of HTML-bestanden, ook een oude `Index`. Die is niet meer nodig.
 2. **API-key veilig opslaan.** Projectinstellingen (tandwiel) → Scripteigenschappen → eigenschap `WXM_KEY` = je WeatherXM-key. Zet de key nooit in de code.
-3. **Triggers.** Kies de functie `installTriggers` en klik Uitvoeren (eenmalig): meting elk uur, verwachting elke nacht om 04:00. Controleer bij ≡ → *Triggers* dat er in al je projecten samen maar één uurtrigger en één dagtrigger is.
-4. **Publiceren.** Deploy → New deployment → ⚙ Web app → Execute as **Me**, Who has access **Anyone**. Zet de `/exec`-link in `config.js`.
+3. **Triggers.** Kies de functie `installTriggers` en klik Uitvoeren (eenmalig): meting elk uur, verwachting elke nacht om 04:00. Controleer bij ≡ → *Triggers* dat er in al je projecten samen maar één uurtrigger en één dagtrigger voor WeatherXM is (plus `updateKMI` als je de KMI-verwachting gebruikt).
+4. **Ligging.** Scripteigenschappen → `STATION_LAT` en `STATION_LON` (de wijngaard: 51.1813 en 2.8446). Zet dezelfde waarden in `config.js`.
+5. **KMI-verwachting (optioneel).** Voer één keer `installKMITrigger` uit. Elk uur kijkt het script of er een nieuwe ALARO-run van het KMI is (elke 6 uur) en zet die in het tabblad `KMI_ALARO`. In de app kies je dan **KMI** naast de datum.
+6. **Publiceren.** Deploy → New deployment → ⚙ Web app → Execute as **Me**, Who has access **Anyone**. Zet de `/exec`-link in `config.js`.
 
 ### Bijwerken zonder nieuwe link
 
@@ -47,4 +49,4 @@ Dankzij `sw.js` opent de app ook zonder netwerk, met de laatst opgehaalde data.
 
 ## Tabbladen in de Sheet
 
-`Weather_Current`, `Weather_Forecast_Hourly`, `Weather_Combined`, `Weather_ChartData`, `Dashboard`, `Verwachting_archief`.
+`Weather_Current`, `Weather_Forecast_Hourly`, `Weather_Combined`, `Weather_ChartData`, `Dashboard`, `Verwachting_archief`, `KMI_ALARO`.

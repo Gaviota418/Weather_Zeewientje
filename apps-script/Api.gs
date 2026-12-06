@@ -5,6 +5,8 @@
  *       &van=ISO&tot=ISO   optioneel tijdvenster (standaard: -24 u tot +48 u)
  *  /exec                → korte pagina met een link naar de app
  *
+ * Ook: de KMI-verwachting (ALARO), zie onderaan. Eenmalig installKMITrigger uitvoeren.
+ *
  * De app zelf staat op https://gaviota418.github.io/Weather_Zeewientje/ (Index.html is niet meer nodig).
  */
 
@@ -148,6 +150,7 @@ function getMeteogramData(vanIso, totIso) {
     dagen: Object.keys(dagen).sort().map(k => dagen[k]),
     vergelijking: forecastPairs_(gemetenPerUur, nu),
     seizoen: seizoen,
+    kmi: kmiRows_(van, tot),
     data: data
   };
 
@@ -292,4 +295,120 @@ function vulSeizoenAan_(dagen, loc) {
   }
   dagen.sort((a, b) => (a.dag < b.dag ? -1 : a.dag > b.dag ? 1 : 0));
   return aantal;
+}
+
+/* ===================== KMI-verwachting (ALARO) =====================
+ * Het KMI stelt zijn weermodel ALARO open via een kaartdienst (WMS). Per uur en per parameter vragen we
+ * de waarde op de wijngaard op (STATION_LAT / STATION_LON). Dat zijn ± 600 vragen per modelrun (± 1 minuut),
+ * dus dit gebeurt niet bij het openen van de app maar via een eigen uurtrigger: alleen als er een nieuwe run
+ * is (elke 6 uur), wordt alles opgehaald en in het tabblad KMI_ALARO gezet.
+ * Eenmalig: voer installKMITrigger uit.
+ */
+const KMI_WMS = "https://opendata.meteo.be/service/alaro/wms";
+const KMI_LAGEN = {
+  T: "2_m_temperature", Td: "2_m_dewpoint_temperature",
+  u: "10_m_u__wind_component", v: "10_m_v__wind_component",
+  gu: "SBL_Zonal_gust", gv: "SBL_Meridian_gust",
+  P: "Total_precipitation", p: "Mean_sea_level_pressure",
+  S: "Surf_Solar_radiation", C: "Inst_flx_Tot_Cld_cover"
+};
+const KMI_KOLOMMEN = ["source_timestamp", "temperature", "dew_point", "humidity", "precipitation_period",
+  "wind_speed_kmh", "wind_gust_kmh", "wind_direction", "solar_irradiance", "pressure", "cloud_cover", "icon", "run"];
+
+/** Eenmalig uitvoeren: maakt de uurtrigger voor de KMI-verwachting en haalt de eerste run op. */
+function installKMITrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === "updateKMI")
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("updateKMI").timeBased().everyHours(1).create();
+  PropertiesService.getScriptProperties().deleteProperty("KMI_RUN");
+  Logger.log(updateKMI());
+}
+
+/** Haalt de nieuwste ALARO-run op als die nog niet in KMI_ALARO staat. */
+function updateKMI() {
+  const loc = stationLocation_();
+  if (!loc) throw new Error("Vul STATION_LAT en STATION_LON in bij de Scripteigenschappen.");
+  const cap = UrlFetchApp.fetch(KMI_WMS + "?service=WMS&version=1.3.0&request=GetCapabilities").getContentText();
+  const dim = (cap.match(/<Dimension[^>]*name="time"[^>]*>([^<]*)<\/Dimension>/i) || [])[1];
+  if (!dim) throw new Error("Geen tijdsdimensie in de KMI-kaartdienst gevonden.");
+  const delen = dim.split("/"), start = new Date(delen[0]).getTime(), eind = new Date(delen[1]).getTime();
+  const props = PropertiesService.getScriptProperties();
+  const runKey = delen[0] + "|" + loc.lat + "," + loc.lon;
+  if (props.getProperty("KMI_RUN") === runKey) return "KMI: run " + delen[0] + " staat er al.";
+
+  const d = 0.02;
+  const url = (laag, t) => KMI_WMS + "?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=" + laag + "&query_layers=" + laag +
+    "&styles=&crs=EPSG:4326&bbox=" + (loc.lat - d) + "," + (loc.lon - d) + "," + (loc.lat + d) + "," + (loc.lon + d) +
+    "&width=3&height=3&i=1&j=1&info_format=application/json&time=" + encodeURIComponent(new Date(t).toISOString());
+  const uren = [];
+  for (let t = start; t <= eind; t += 3600e3) uren.push(t);
+  const namen = Object.keys(KMI_LAGEN), N = namen.length;
+  const verzoeken = [];
+  uren.forEach(t => namen.forEach(n => verzoeken.push({ url: url(KMI_LAGEN[n], t), muteHttpExceptions: true })));
+  const w = uren.map(() => ({}));
+  for (let i = 0; i < verzoeken.length; i += 60) {
+    UrlFetchApp.fetchAll(verzoeken.slice(i, i + 60)).forEach((a, j) => {
+      const k = i + j;
+      let v = null;
+      if (a.getResponseCode() === 200) {
+        try {
+          const f = JSON.parse(a.getContentText()).features;
+          const pr = f && f[0] && f[0].properties;
+          const x = pr ? pr[Object.keys(pr)[0]] : null;
+          if (typeof x === "number" && isFinite(x) && Math.abs(x) < 1e9) v = x;
+        } catch (e) { /* lege waarde */ }
+      }
+      w[Math.floor(k / N)][namen[k % N]] = v;
+    });
+  }
+
+  const r1 = x => (x == null || !isFinite(x)) ? "" : Math.round(x * 10) / 10;
+  const rijen = [];
+  for (let i = 1; i < uren.length; i++) {
+    const a = w[i], b = w[i - 1];
+    if (a.T == null) continue;
+    const T = a.T - 273.15, Td = a.Td != null ? a.Td - 273.15 : null;
+    const RH = Td != null ? Math.min(100, 100 * Math.exp(17.62 * Td / (243.12 + Td)) / Math.exp(17.62 * T / (243.12 + T))) : null;
+    const ws = a.u != null && a.v != null ? Math.sqrt(a.u * a.u + a.v * a.v) * 3.6 : null;
+    const dir = a.u != null && a.v != null ? (Math.atan2(-a.u, -a.v) * 180 / Math.PI + 360) % 360 : null;
+    const gust = a.gu != null && a.gv != null ? Math.max(ws || 0, Math.sqrt(a.gu * a.gu + a.gv * a.gv) * 3.6) : null;
+    const P = a.P != null && b.P != null ? Math.max(0, a.P - b.P) : null;          // opgeteld sinds de start van de run
+    const S = a.S != null && b.S != null ? Math.max(0, a.S - b.S) / 3600 : null;   // J/m² opgeteld → W/m² gemiddeld
+    const C = a.C;
+    const dag = S != null && S > 5;
+    const icon = P != null && P >= 2 ? "heavy-rain" : P != null && P >= 0.3 ? "rain" : P != null && P >= 0.05 ? "drizzle" :
+      C == null ? "" : C < 0.25 ? (dag ? "clear-day" : "clear-night") : C < 0.7 ? (dag ? "partly-cloudy-day" : "partly-cloudy-night") : "cloudy";
+    rijen.push([new Date(uren[i]).toISOString(), r1(T), r1(Td), r1(RH), P == null ? "" : Math.round(P * 100) / 100,
+      r1(ws), r1(gust), dir == null ? "" : Math.round(dir), r1(S), a.p != null ? r1(a.p / 100) : "", C == null ? "" : Math.round(C * 100) / 100, icon, delen[0]]);
+  }
+  if (!rijen.length) throw new Error("De KMI-dienst gaf geen bruikbare waarden.");
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName("KMI_ALARO") || ss.insertSheet("KMI_ALARO");
+  sh.clearContents();
+  sh.getRange(1, 1, 1, KMI_KOLOMMEN.length).setValues([KMI_KOLOMMEN]);
+  sh.getRange(2, 1, rijen.length, KMI_KOLOMMEN.length).setValues(rijen);
+  props.setProperty("KMI_RUN", runKey);
+  return "KMI: run " + delen[0] + " opgehaald, " + rijen.length + " uren.";
+}
+
+/** De KMI-verwachting uit KMI_ALARO, in hetzelfde formaat als de WeatherXM-verwachting. */
+function kmiRows_(van, tot) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("KMI_ALARO");
+  if (!sh || sh.getLastRow() < 2) return null;
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, KMI_KOLOMMEN.length).getValues();
+  const num = x => (x === "" || x === null || isNaN(Number(x))) ? null : Number(x);
+  const out = [];
+  v.forEach(r => {
+    const t = new Date(r[0]);
+    if (isNaN(t) || t < van || t > tot) return;
+    out.push({
+      record_type: "forecast_hourly", bron: "kmi", source_timestamp: t.toISOString(),
+      temperature: num(r[1]), dew_point: num(r[2]), humidity: num(r[3]), precipitation_period: num(r[4]),
+      wind_speed_kmh: num(r[5]), wind_gust_kmh: num(r[6]), wind_direction: num(r[7]), solar_irradiance: num(r[8]),
+      pressure: num(r[9]), cloud_cover: num(r[10]), icon: r[11] || null, run: r[12] instanceof Date ? r[12].toISOString() : String(r[12] || "")
+    });
+  });
+  return out;
 }
