@@ -149,6 +149,7 @@ function getMeteogramData(vanIso, totIso) {
     laatste: laatste,
     dagen: Object.keys(dagen).sort().map(k => dagen[k]),
     vergelijking: forecastPairs_(gemetenPerUur, nu),
+    vergelijking_kmi: forecastPairs_(gemetenPerUur, nu, "KMI_archief"),
     seizoen: seizoen,
     kmi: kmiRows_(van, tot),
     data: data
@@ -194,8 +195,8 @@ function stationLocation_() {
 
 /** Paren [tijd, verwachte T, gemeten T, verwachte regen, gemeten regen, verwachte wind, gemeten wind]
  *  voor elk gearchiveerd uur van de laatste 30 dagen waarvan ook een meting bestaat. */
-function forecastPairs_(gemeten, nu) {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Verwachting_archief");
+function forecastPairs_(gemeten, nu, tabblad) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tabblad || "Verwachting_archief");
   if (!sh || sh.getLastRow() < 2) return [];
   const v = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues();
   const van = nu - 30 * 24 * 3600e3, out = [];
@@ -390,7 +391,40 @@ function updateKMI() {
   sh.getRange(1, 1, 1, KMI_KOLOMMEN.length).setValues([KMI_KOLOMMEN]);
   sh.getRange(2, 1, rijen.length, KMI_KOLOMMEN.length).setValues(rijen);
   props.setProperty("KMI_RUN", runKey);
+  archiveerKMI_(ss, rijen);
   return "KMI: run " + delen[0] + " opgehaald, " + rijen.length + " uren.";
+}
+
+/** Bewaart één keer per dag de KMI-verwachting voor MORGEN in "KMI_archief", in hetzelfde formaat als
+ *  "Verwachting_archief" (WeatherXM), zodat de app beide met de metingen kan vergelijken. 60 dagen bewaard.
+ *  Alleen als de run alle uren van morgen bevat. */
+function archiveerKMI_(ss, rijen) {
+  const TZ = "Europe/Brussels";
+  const sheet = ss.getSheetByName("KMI_archief") || ss.insertSheet("KMI_archief");
+  const HEAD = ["archived_at", "target_day", "source_timestamp", "temperature", "humidity",
+                "precipitation_period", "precipitation_probability", "wind_speed_kmh"];
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, HEAD.length).setValues([HEAD]);
+  sheet.getRange("B:C").setNumberFormat("@");
+  const dagVan = v => v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd") : String(v);
+  const morgen = Utilities.formatDate(new Date(Date.now() + 24 * 3600e3), TZ, "yyyy-MM-dd");
+  if (sheet.getLastRow() > 1) {
+    const dagen = sheet.getRange(2, 2, sheet.getLastRow() - 1, 1).getValues().map(r => dagVan(r[0]));
+    if (dagen.indexOf(morgen) >= 0) return;
+  }
+  const nu = new Date();
+  const nieuw = rijen
+    .filter(r => Utilities.formatDate(new Date(r[0]), TZ, "yyyy-MM-dd") === morgen)
+    .map(r => [nu, morgen, String(r[0]), r[1], r[3], r[4], "", r[5]]);
+  if (nieuw.length < 23) return;   // run dekt morgen niet volledig: volgende run proberen
+  sheet.getRange(sheet.getLastRow() + 1, 1, nieuw.length, HEAD.length).setValues(nieuw);
+  const grens = Utilities.formatDate(new Date(Date.now() - 60 * 24 * 3600e3), TZ, "yyyy-MM-dd");
+  const n = sheet.getLastRow() - 1;
+  if (n > 0) {
+    const dagen = sheet.getRange(2, 2, n, 1).getValues().map(r => dagVan(r[0]));
+    let oud = 0;
+    while (oud < dagen.length && dagen[oud] < grens) oud++;
+    if (oud > 0) sheet.deleteRows(2, oud);
+  }
 }
 
 /** De KMI-verwachting uit KMI_ALARO, in hetzelfde formaat als de WeatherXM-verwachting. */

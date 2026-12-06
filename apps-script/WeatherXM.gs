@@ -66,7 +66,7 @@ function runWeatherXM_Hourly() {
 }
 
 function runWeatherXM_Daily() {
-  updateWeatherXM_HourlyForecast();
+  updateWeatherXM_HourlyForecast(true);
   buildWeather_Combined();
   buildWeather_ChartData();
   createWeatherCharts();
@@ -142,7 +142,15 @@ function logWeatherXM_Current() {
   appendStandardRow(currentSheet, row);
 }
 
-function updateWeatherXM_HourlyForecast() {
+/** Elke 3 uur: verse WeatherXM-verwachting (zonder archiveren; dat gebeurt alleen om 04:00). */
+function runWeatherXM_Forecast() {
+  updateWeatherXM_HourlyForecast(false);
+  buildWeather_Combined();
+  buildWeather_ChartData();
+  clearMeteogramCache_();
+}
+
+function updateWeatherXM_HourlyForecast(archiveren) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
   const url =
@@ -204,7 +212,7 @@ function updateWeatherXM_HourlyForecast() {
     rows
   );
 
-  archiveForecast_(ss, rows);
+  if (archiveren !== false) archiveForecast_(ss, rows);
 }
 
 /**
@@ -550,10 +558,11 @@ function onOpen() {
 /** Eenmalig uitvoeren: zet de uur- en dagtriggers (bestaande worden eerst verwijderd). */
 function installTriggers() {
   ScriptApp.getProjectTriggers()
-    .filter(t => ["runWeatherXM_Hourly", "runWeatherXM_Daily"].includes(t.getHandlerFunction()))
+    .filter(t => ["runWeatherXM_Hourly", "runWeatherXM_Daily", "runWeatherXM_Forecast"].includes(t.getHandlerFunction()))
     .forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger("runWeatherXM_Hourly").timeBased().everyHours(1).create();
   ScriptApp.newTrigger("runWeatherXM_Daily").timeBased().atHour(4).everyDays(1).inTimezone("Europe/Brussels").create();
+  ScriptApp.newTrigger("runWeatherXM_Forecast").timeBased().everyHours(3).create();
 }
 
 function authorizeWeatherXM() {
