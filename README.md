@@ -7,9 +7,8 @@ Een meteogram voor het WeatherXM-station op wijngaard Zeewientje. Het toont de m
 | Pad | Wat |
 |---|---|
 | `apps-script/WeatherXM.gs` | Haalt elk uur de meting en elke nacht de verwachting op bij WeatherXM en schrijft ze naar de Google Sheet |
-| `apps-script/Api.gs` | Web-app: serveert de pagina (`/exec`) en de data als JSON (`/exec?format=json`), inclusief dagwaarden per seizoen (aangevuld met ERA5 via Open-Meteo) |
-| `apps-script/Index.html` | De app zelf, zoals ze in Apps Script staat (met `<?!= … ?>`-sjabloon voor de eigen URL) |
-| `index.html` | Losse kopie van de app voor GitHub Pages (zonder sjabloon; de `/exec`-URL vul je in de app in) |
+| `apps-script/Api.gs` | Levert de data als JSON (`/exec?format=json`), inclusief dagwaarden per seizoen (aangevuld met ERA5 via Open-Meteo) |
+| `index.html` | De app zelf, via GitHub Pages: https://gaviota418.github.io/Weather_Zeewientje/ |
 | `config.js` | De `/exec`-link van je Apps Script voor de GitHub Pages-versie |
 | `sw.js` | Service worker: de app opent ook zonder netwerk |
 | `manifest.webmanifest`, `icons/` | App-icoon en gegevens voor beginscherm (iPad) en Dock (Mac) |
@@ -17,12 +16,13 @@ Een meteogram voor het WeatherXM-station op wijngaard Zeewientje. Het toont de m
 
 ## Snel starten
 
-1. Maak in je Google Sheet een Apps Script-project met de drie bestanden uit `apps-script/` (`Index.html` als HTML-bestand met de naam `Index`).
+1. Maak in je Google Sheet een Apps Script-project met `apps-script/WeatherXM.gs` en `apps-script/Api.gs`.
 2. Projectinstellingen → Scripteigenschappen → `WXM_KEY` = je WeatherXM-API-key.
 3. Voer één keer `installTriggers` uit.
-4. Deploy als web-app (Execute as **Me**, toegang **Anyone**).
+4. Deploy als web-app (Execute as **Me**, toegang **Anyone**) en zet de `/exec`-link in `config.js`.
+5. Zet GitHub Pages aan (branch `main`, root) en open de app op https://gaviota418.github.io/Weather_Zeewientje/
 
-Zie [docs/installatie.md](docs/installatie.md) voor de volledige handleiding, inclusief GitHub Pages.
+Zie [docs/installatie.md](docs/installatie.md) voor de volledige handleiding.
 
 ## Geheimen
 

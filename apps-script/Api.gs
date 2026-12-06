@@ -1,10 +1,14 @@
 /**
- * Api.gs – serveert de meteogram-webapp en de data.
+ * Api.gs – levert de data voor de meteogram-app op GitHub Pages.
  *
- *  /exec                → de app zelf (Index.html)
  *  /exec?format=json    → data als JSON
  *       &van=ISO&tot=ISO   optioneel tijdvenster (standaard: -24 u tot +48 u)
+ *  /exec                → korte pagina met een link naar de app
+ *
+ * De app zelf staat op https://gaviota418.github.io/Weather_Zeewientje/ (Index.html is niet meer nodig).
  */
+
+const APP_URL = "https://gaviota418.github.io/Weather_Zeewientje/";
 
 const API_FIELDS = [
   "record_type", "source_timestamp", "chart_timestamp",
@@ -29,19 +33,13 @@ function doGet(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 
-  // De app krijgt zijn eigen /exec-link mee, zodat hij de data rechtstreeks kan ophalen.
-  let url = "";
-  try { url = ScriptApp.getService().getUrl() || ""; } catch (err) {}
-  const t = HtmlService.createTemplateFromFile("Index");
-  t.apiUrl = url;
-
-  return t.evaluate()
-    .setTitle("Meteogram Wijngaard")
-    .addMetaTag("viewport", "width=device-width, initial-scale=1, viewport-fit=cover")
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return HtmlService.createHtmlOutput(
+    '<p style="font:16px sans-serif">De meteogram staat nu op ' +
+    '<a href="' + APP_URL + '" target="_top">' + APP_URL + '</a>.</p>'
+  ).setTitle("Meteogram Wijngaard");
 }
 
-/** Wordt ook rechtstreeks aangeroepen door de app via google.script.run */
+/** De data voor de app (ook bruikbaar vanuit de editor om te testen). */
 function getMeteogramData(vanIso, totIso) {
   const nu = Date.now();
   const van = vanIso ? new Date(vanIso) : new Date(nu - 24 * 3600e3);
@@ -167,11 +165,6 @@ function clearMeteogramCache_() {
     keys.push("mg_" + Math.floor((base - 24 * 3600e3) / 6e5) + "_" + Math.floor((base + 48 * 3600e3) / 6e5));
   }
   CacheService.getScriptCache().removeAll(keys);
-}
-
-/** Voegt een deelbestand (Css, Js1, Js2, Js3) letterlijk in Index in. */
-function include(naam) {
-  return HtmlService.createHtmlOutputFromFile(naam).getContent();
 }
 
 /** Coördinaten van het station (voor zonsopgang/-ondergang). Eén keer opgehaald en bewaard in
