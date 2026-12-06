@@ -1,6 +1,6 @@
 # Weather Zeewientje – meteogram voor de wijngaard
 
-Een meteogram voor het WeatherXM-station op wijngaard Zeewientje. Het toont de metingen van de afgelopen 24 uur en de verwachting voor de komende 48 uur. Daarbij komen agro-signalen: vorst, hittestress, valse meeldauw (3-10-regel en sporulatienachten), echte meeldauw (UC Davis-index van Gubler-Thomas), botrytis, bladnat, spuit- en snoeivensters, een waterbalans voor jonge aanplant en de betrouwbaarheid van de verwachting. Per seizoen berekent de app ook de Huglin-index en de biologisch effectieve graaddagen van Gladstones (BEDD).
+Een meteogram voor het WeatherXM-station op wijngaard Zeewientje. Het toont de metingen van de afgelopen 24 uur en de verwachting voor de komende 48 uur. Daarbij komen agro-signalen: vorst, hittestress, valse meeldauw (3-10-regel en sporulatienachten), echte meeldauw (UC Davis-index van Gubler-Thomas), botrytis, bladnat, spuit- en snoeivensters, een waterbalans voor jonge aanplant en de betrouwbaarheid van de verwachting. Met een knop naast de datum kies je de verwachting van WeatherXM of van het KNMI (HARMONIE AROME, via Open-Meteo). Per seizoen berekent de app ook de Huglin-index en de biologisch effectieve graaddagen van Gladstones (BEDD).
 
 ## Opbouw
 
