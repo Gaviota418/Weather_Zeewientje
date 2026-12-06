@@ -1,61 +1,42 @@
 /**
- * TestKMI.gs – eenmalige proef: kan Apps Script de ALARO-verwachting van het KMI uitlezen?
- * Voer testKMI_ALARO uit en kopieer het logboek (Uitvoeringslogboek). Daarna mag dit bestand weg.
+ * TestKMI.gs – proef 2: meerdere uren en parameters van de ALARO-verwachting (KMI) in één keer.
+ * Voer testKMI_ALARO uit en stuur het logboek. Daarna mag dit bestand weg.
  */
 function testKMI_ALARO() {
-  const loc = (typeof stationLocation_ === "function" && stationLocation_()) || { lat: 50.85, lon: 4.35 };
-  Logger.log("Locatie: " + loc.lat + ", " + loc.lon);
-  const kandidaten = [
-    "https://opendata.meteo.be/service/alaro/wms",
-    "https://opendata.meteo.be/service/alaro/ows",
-    "https://opendata.meteo.be/service/ows"
-  ];
-  let basis = null, xml = "";
-  for (const u of kandidaten) {
-    try {
-      const r = UrlFetchApp.fetch(u + "?service=WMS&version=1.3.0&request=GetCapabilities", { muteHttpExceptions: true });
-      Logger.log("WMS " + u + " → " + r.getResponseCode() + " (" + r.getContentText().length + " tekens)");
-      if (r.getResponseCode() === 200 && /alaro/i.test(r.getContentText())) { basis = u; xml = r.getContentText(); break; }
-    } catch (e) { Logger.log("WMS " + u + " → fout: " + e); }
-  }
-  if (!basis) { Logger.log("Geen ALARO-kaartdienst gevonden."); return; }
-
-  Logger.log("Gevonden dienst: " + basis);
-  // alle lagen met naam, titel en tijdsdimensie (los van de nesting)
-  const lagen = [];
-  const blokken = xml.split(/<Layer[\s>]/i).slice(1);
-  blokken.forEach(b => {
-    const naam = (b.match(/^[^]*?<Name>([^<]*)<\/Name>/i) || [])[1];
-    if (!naam) return;
-    const voorNaam = b.split(/<Name>/i)[0];
-    if (/<Layer[\s>]/i.test(voorNaam)) return;
-    const titel = (b.match(/<Title>([^<]*)<\/Title>/i) || [])[1] || "";
-    const tijd = (b.split(/<Layer[\s>]/i)[0].match(/<Dimension[^>]*name="time"[^>]*>([^<]*)<\/Dimension>/i) || [])[1] || "";
-    lagen.push({ naam: naam, titel: titel, tijd: tijd });
-  });
-  Logger.log("Aantal lagen: " + lagen.length);
-  lagen.slice(0, 80).forEach(l => Logger.log("• " + l.naam + " | " + l.titel + " | tijd: " + (l.tijd.length > 100 ? l.tijd.slice(0, 50) + " … " + l.tijd.slice(-40) : l.tijd)));
-  if (!lagen.length) { Logger.log("Geen lagen herkend. Stuk met 'Layer': " + xml.slice(xml.search(/<Layer/i), xml.search(/<Layer/i) + 2500)); return; }
-
-  // één waarde opvragen op de locatie, voor de temperatuurlaag (of de eerste laag)
-  const laag = lagen.find(l => /alaro/i.test(l.naam + l.titel) && /temp|t2m|2t/i.test(l.naam + l.titel)) || lagen.find(l => /temp|t2m/i.test(l.naam + l.titel)) || lagen[0];
-  const tijden = laag.tijd.split(",").map(s => s.trim()).filter(Boolean);
-  const t = tijden.length > 1 ? tijden[1] : (tijden[0] || "");
+  const props = PropertiesService.getScriptProperties();
+  const lat = Number(props.getProperty("STATION_LAT")) || 50.85, lon = Number(props.getProperty("STATION_LON")) || 4.35;
+  Logger.log("Locatie: " + lat + ", " + lon + (props.getProperty("STATION_LAT") ? " (Scripteigenschappen)" : " (standaard: Brussel)"));
+  const basis = "https://opendata.meteo.be/service/alaro/wms";
   const d = 0.02;
-  const url = basis + "?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=" + encodeURIComponent(laag.naam) +
-    "&query_layers=" + encodeURIComponent(laag.naam) + "&styles=&crs=EPSG:4326" +
-    "&bbox=" + (loc.lat - d) + "," + (loc.lon - d) + "," + (loc.lat + d) + "," + (loc.lon + d) +
-    "&width=3&height=3&i=1&j=1&info_format=application/json" + (t && t.indexOf("/") < 0 ? "&time=" + encodeURIComponent(t) : "");
-  try {
-    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-    Logger.log("Waarde " + laag.naam + " op " + (t || "(standaardtijd)") + " → " + r.getResponseCode());
-    Logger.log(r.getContentText().slice(0, 1500));
-  } catch (e) { Logger.log("GetFeatureInfo fout: " + e); }
+  const gfi = (laag, tijd) => basis + "?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=" + laag + "&query_layers=" + laag +
+    "&styles=&crs=EPSG:4326&bbox=" + (lat - d) + "," + (lon - d) + "," + (lat + d) + "," + (lon + d) +
+    "&width=3&height=3&i=1&j=1&info_format=application/json&feature_count=100" + (tijd ? "&time=" + encodeURIComponent(tijd) : "");
+  const waarde = txt => { try { const f = JSON.parse(txt).features || []; return f.map(x => { const p = x.properties || {}; const k = Object.keys(p)[0]; return Math.round(p[k] * 1000) / 1000; }); } catch (e) { return "geen JSON: " + txt.slice(0, 200); } };
 
-  // downloaddienst (WCS): welke rasters zijn er?
-  try {
-    const r = UrlFetchApp.fetch(basis.replace(/\/(wms|ows)$/, "/wcs") + "?service=WCS&version=2.0.1&request=GetCapabilities", { muteHttpExceptions: true });
-    const ids = (r.getContentText().match(/<wcs:CoverageId>[^<]*<\/wcs:CoverageId>/gi) || []).slice(0, 40).map(s => s.replace(/<[^>]+>/g, ""));
-    Logger.log("WCS → " + r.getResponseCode() + " · rasters: " + ids.join(", "));
-  } catch (e) { Logger.log("WCS fout: " + e); }
+  // 1. eerste run-tijd uit de capabilities
+  const cap = UrlFetchApp.fetch(basis + "?service=WMS&version=1.3.0&request=GetCapabilities").getContentText();
+  const dim = (cap.match(/<Dimension[^>]*name="time"[^>]*>([^<]*)<\/Dimension>/i) || [])[1] || "";
+  const start = new Date(dim.split("/")[0]);
+  Logger.log("Tijdsdimensie: " + dim);
+  const iso = h => new Date(start.getTime() + h * 3600e3).toISOString();
+
+  // 2. kan één vraag meerdere uren geven?
+  const lijst = [iso(1), iso(2), iso(3)].join(",");
+  const r1 = UrlFetchApp.fetch(gfi("2_m_temperature", lijst), { muteHttpExceptions: true });
+  Logger.log("Temperatuur, 3 uren in één vraag → " + r1.getResponseCode() + " · " + JSON.stringify(waarde(r1.getContentText())));
+  const r2 = UrlFetchApp.fetch(gfi("2_m_temperature", iso(1) + "/" + iso(6)), { muteHttpExceptions: true });
+  Logger.log("Temperatuur, bereik 6 uur → " + r2.getResponseCode() + " · " + JSON.stringify(waarde(r2.getContentText())));
+
+  // 3. per uur, parallel: verschillende parameters voor uur 1–6 (om eenheden en optellen te zien)
+  const lagen = ["2_m_temperature", "2_m_dewpoint_temperature", "2m_Relative_humidity", "10_m_u__wind_component", "10_m_v__wind_component",
+    "SBL_Zonal_gust", "SBL_Meridian_gust", "Total_precipitation", "Mean_sea_level_pressure", "Surf_Solar_radiation", "Inst_flx_Tot_Cld_cover"];
+  const verzoeken = [];
+  lagen.forEach(l => { for (let h = 1; h <= 6; h++) verzoeken.push({ url: gfi(l, iso(h)), muteHttpExceptions: true }); });
+  const t0 = Date.now();
+  const antwoorden = UrlFetchApp.fetchAll(verzoeken);
+  Logger.log(verzoeken.length + " vragen parallel in " + (Date.now() - t0) + " ms");
+  lagen.forEach((l, i) => {
+    const w = antwoorden.slice(i * 6, i * 6 + 6).map(a => a.getResponseCode() === 200 ? waarde(a.getContentText())[0] : "fout " + a.getResponseCode());
+    Logger.log(l + " (uur 1–6): " + JSON.stringify(w));
+  });
 }
