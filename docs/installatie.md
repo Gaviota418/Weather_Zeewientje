@@ -20,6 +20,13 @@ Eén app, twee manieren om hem te draaien. Weg A is het eenvoudigst: alles blijf
 Maak nooit een nieuwe implementatie: Deploy → Manage deployments → potlood → Version: New version → Deploy.
 Veel nieuwe openbare links in korte tijd kunnen een Safari-waarschuwing "schadelijke software" geven (vals alarm).
 
+Bij een update met nieuwe app-functies plak je meestal `Api.gs` én `Index` opnieuw, en daarna maak je een nieuwe versie zoals hierboven.
+
+### Meeldauwmodellen, Huglin en BEDD
+
+- Vul elk voorjaar in de app bij **Instellingen → Scheuten 10 cm** de datum in waarop de meeste scheuten 10 cm lang zijn. Laat je hem leeg, dan nemen de meeldauwmodellen 1 mei als start.
+- Dagen zonder volledige meting tussen 1 april en 31 oktober (bv. vóór de eerste meting op 15 mei 2026) vult `Api.gs` aan met de ERA5-heranalyse van Open-Meteo. Dat gebeurt één keer en kan bij de eerste keer laden een paar seconden duren. De opgehaalde dagen staan daarna in de Scripteigenschappen als `ERA5_2026` enz. Verwijder je die eigenschap, dan worden ze opnieuw opgehaald.
+
 ## Weg B – via GitHub Pages
 
 Vereist Weg A met toegang **Anyone**.
@@ -39,6 +46,8 @@ Vereist Weg A met toegang **Anyone**.
 - "Kon je sheet niet bereiken (…)": de tekst tussen haakjes zegt waarom.
 - Groene status maar lege grafiek: geen recente rijen in `Weather_Combined`; voer `runWeatherXM_Hourly` uit.
 - Blok "betrouwbaarheid verwachting" blijft leeg: het tabblad `Verwachting_archief` ontbreekt of is leeg.
+- Kaart "Meeldauw en klimaat" toont geen Huglin/BEDD: er zijn nog geen gegevens tussen 1 april en 31 oktober, of `Api.gs` is nog de oude versie.
+- Twee metingen per uur in `Weather_Current`: de uurtrigger staat dubbel. Kijk in Apps Script bij ≡ → *Triggers* (alle projecten) en houd er één over.
 
 ## Tabbladen in de Sheet
 

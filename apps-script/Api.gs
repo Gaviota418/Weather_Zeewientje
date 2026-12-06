@@ -85,6 +85,10 @@ function getMeteogramData(vanIso, totIso) {
   const dagen = {};
   /* metingen per uur (laatste 31 dagen) om met de gearchiveerde verwachting te vergelijken */
   const gemetenPerUur = {};
+  /* seizoensdagen (meeldauwmodellen, Huglin, BEDD): uurgemiddelden sinds 1 januari vorig jaar */
+  const seizoenVan = new Date(new Date().getFullYear() - 1, 0, 1);
+  const seizoenUren = {};   // "jjjj-MM-dd HH" → [som T, aantal T, regen]
+  const seizoenMinMax = {}; // dag → { tmin, tmax, n35 }
 
   values.forEach(r => {
     const t = tijd(r);
@@ -114,11 +118,26 @@ function getMeteogramData(vanIso, totIso) {
         }
         d.regen += Number(r[idx.precipitation_period]) || 0;
       }
+      if (t >= seizoenVan) {
+        const sleutel = Utilities.formatDate(t, "Europe/Brussels", "yyyy-MM-dd HH");
+        const u = seizoenUren[sleutel] || (seizoenUren[sleutel] = [0, 0, 0]);
+        const Ts = Number(r[idx.temperature]);
+        if (r[idx.temperature] !== "" && !isNaN(Ts)) {
+          u[0] += Ts; u[1]++;
+          const sd = sleutel.slice(0, 10);
+          const mm = seizoenMinMax[sd] || (seizoenMinMax[sd] = { tmin: Ts, tmax: Ts, n35: 0 });
+          mm.tmin = Math.min(mm.tmin, Ts); mm.tmax = Math.max(mm.tmax, Ts);
+          if (Ts >= 35) mm.n35++;
+        }
+        u[2] += Number(r[idx.precipitation_period]) || 0;
+      }
     }
     if (t >= van && t <= tot) data.push(naarObject(r));
   });
 
   const loc = stationLocation_();
+  const seizoen = seizoenDagen_(seizoenUren, seizoenMinMax);
+  seizoen.aangevuld = vulSeizoenAan_(seizoen.dagen, loc);
   const result = {
     bijgewerkt: new Date().toISOString(),
     lat: loc ? loc.lat : null,
@@ -130,6 +149,7 @@ function getMeteogramData(vanIso, totIso) {
     laatste: laatste,
     dagen: Object.keys(dagen).sort().map(k => dagen[k]),
     vergelijking: forecastPairs_(gemetenPerUur, nu),
+    seizoen: seizoen,
     data: data
   };
 
@@ -192,4 +212,91 @@ function forecastPairs_(gemeten, nu) {
     out.push([new Date(t).toISOString(), num(r[3]), num(m.T), num(r[5]), num(m.P), num(r[7]), num(m.W)]);
   });
   return out;
+}
+
+/** Dagwaarden voor de seizoensmodellen. Per uur wordt eerst gemiddeld (er kunnen meerdere metingen
+ *  per uur zijn), daarna per dag samengevat:
+ *  n = aantal uren met data, tgem = gemiddelde van de uren, h2130 = langste reeks aaneengesloten uren
+ *  van 21–30 °C (Gubler-Thomas), h35 = aantal metingen ≥ 35 °C. */
+function seizoenDagen_(uren, minMax) {
+  const r1 = x => (x == null || isNaN(x)) ? null : Math.round(x * 10) / 10;
+  const perDag = {};
+  Object.keys(uren).sort().forEach(k => {
+    const dag = k.slice(0, 10), u = uren[k];
+    const d = perDag[dag] || (perDag[dag] = { uren: [], regen: 0 });
+    d.regen += u[2];
+    if (u[1]) d.uren.push([Number(k.slice(11, 13)), u[0] / u[1]]);
+  });
+  const dagen = Object.keys(perDag).sort().map(dag => {
+    const d = perDag[dag], mm = minMax[dag] || {};
+    let run = 0, best = 0, vorig = null, som = 0;
+    d.uren.forEach(([h, T]) => {
+      if (vorig != null && h !== vorig + 1) run = 0;
+      if (T >= 21 && T <= 30) { run++; best = Math.max(best, run); } else run = 0;
+      vorig = h; som += T;
+    });
+    return {
+      dag: dag, n: d.uren.length, tmin: r1(mm.tmin), tmax: r1(mm.tmax),
+      tgem: d.uren.length ? r1(som / d.uren.length) : null, regen: r1(d.regen),
+      h2130: best, h35: mm.n35 || 0
+    };
+  });
+  return { eerste: dagen.length ? dagen[0].dag : null, dagen: dagen };
+}
+
+/** Vult ontbrekende of onvolledige dagen (minder dan 18 uur data) van 1 april tot 31 oktober aan met
+ *  de ERA5-heranalyse van Open-Meteo (gratis, geen sleutel nodig). Zo kloppen Huglin en BEDD ook voor
+ *  het eerste jaar, toen het station pas op 15 mei begon. Opgehaalde dagen worden per jaar bewaard in
+ *  de Scripteigenschappen (ERA5_jjjj), zodat dit maar één keer gebeurt. Geeft het aantal aangevulde
+ *  dagen terug. ERA5 loopt ongeveer 5 dagen achter; recentere gaten blijven open. */
+function vulSeizoenAan_(dagen, loc) {
+  if (!loc || !dagen.length) return 0;
+  const tz = "Europe/Brussels";
+  const volgende = d => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+  const grens = Utilities.formatDate(new Date(Date.now() - 6 * 864e5), tz, "yyyy-MM-dd");
+  const opDag = {};
+  dagen.forEach(d => (opDag[d.dag] = d));
+  const props = PropertiesService.getScriptProperties();
+  const eersteJaar = Number(dagen[0].dag.slice(0, 4));
+  const ditJaar = Number(grens.slice(0, 4));
+  let aantal = 0;
+  for (let y = eersteJaar; y <= ditJaar; y++) {
+    const ontbreekt = [];
+    for (let d = y + "-04-01"; d <= y + "-10-31" && d <= grens; d = volgende(d)) {
+      if (!opDag[d] || opDag[d].n < 18) ontbreekt.push(d);
+    }
+    if (!ontbreekt.length) continue;
+    const sleutel = "ERA5_" + y;
+    let bewaard = {};
+    try { bewaard = JSON.parse(props.getProperty(sleutel) || "{}"); } catch (e) { bewaard = {}; }
+    const nodig = ontbreekt.filter(d => !bewaard[d]);
+    if (nodig.length) {
+      try {
+        const url = "https://archive-api.open-meteo.com/v1/archive?latitude=" + loc.lat + "&longitude=" + loc.lon +
+          "&start_date=" + nodig[0] + "&end_date=" + nodig[nodig.length - 1] +
+          "&daily=temperature_2m_min,temperature_2m_max,temperature_2m_mean,precipitation_sum&timezone=Europe%2FBrussels";
+        const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+        if (res.getResponseCode() === 200) {
+          const j = JSON.parse(res.getContentText()).daily || {};
+          const r1 = x => x == null ? null : Math.round(x * 10) / 10;
+          (j.time || []).forEach((d, i) => {
+            const lo = j.temperature_2m_min[i], hi = j.temperature_2m_max[i];
+            if (lo == null || hi == null) return;
+            if (opDag[d] && opDag[d].n >= 18) return;   // eigen meting gaat voor
+            bewaard[d] = [r1(lo), r1(hi), r1(j.temperature_2m_mean[i]), r1(j.precipitation_sum[i]) || 0];
+          });
+          props.setProperty(sleutel, JSON.stringify(bewaard));
+        }
+      } catch (err) { /* geen verbinding: volgende keer opnieuw */ }
+    }
+    ontbreekt.forEach(d => {
+      const c = bewaard[d];
+      if (!c) return;
+      const nieuw = { dag: d, n: 24, tmin: c[0], tmax: c[1], tgem: c[2], regen: c[3], h2130: null, h35: null, bron: "era5" };
+      if (opDag[d]) Object.assign(opDag[d], nieuw); else { dagen.push(nieuw); opDag[d] = nieuw; }
+      aantal++;
+    });
+  }
+  dagen.sort((a, b) => (a.dag < b.dag ? -1 : a.dag > b.dag ? 1 : 0));
+  return aantal;
 }
