@@ -20,20 +20,25 @@ function testKMI_ALARO() {
   }
   if (!basis) { Logger.log("Geen ALARO-kaartdienst gevonden."); return; }
 
-  // lagen met naam, titel en tijdsdimensie
+  Logger.log("Gevonden dienst: " + basis);
+  // alle lagen met naam, titel en tijdsdimensie (los van de nesting)
   const lagen = [];
-  const re = /<Layer[^>]*>\s*<Name>([^<]*alaro[^<]*)<\/Name>\s*<Title>([^<]*)<\/Title>([\s\S]*?)<\/Layer>/gi;
-  let m;
-  while ((m = re.exec(xml))) {
-    const tijd = (m[3].match(/<Dimension[^>]*name="time"[^>]*>([^<]*)<\/Dimension>/i) || [])[1] || "";
-    lagen.push({ naam: m[1], titel: m[2], tijd: tijd });
-  }
-  Logger.log("Aantal ALARO-lagen: " + lagen.length);
-  lagen.forEach(l => Logger.log("• " + l.naam + " | " + l.titel + " | tijd: " + (l.tijd.length > 120 ? l.tijd.slice(0, 120) + "…" : l.tijd)));
-  if (!lagen.length) { Logger.log("Begin van het antwoord: " + xml.slice(0, 1500)); return; }
+  const blokken = xml.split(/<Layer[\s>]/i).slice(1);
+  blokken.forEach(b => {
+    const naam = (b.match(/^[^]*?<Name>([^<]*)<\/Name>/i) || [])[1];
+    if (!naam) return;
+    const voorNaam = b.split(/<Name>/i)[0];
+    if (/<Layer[\s>]/i.test(voorNaam)) return;
+    const titel = (b.match(/<Title>([^<]*)<\/Title>/i) || [])[1] || "";
+    const tijd = (b.split(/<Layer[\s>]/i)[0].match(/<Dimension[^>]*name="time"[^>]*>([^<]*)<\/Dimension>/i) || [])[1] || "";
+    lagen.push({ naam: naam, titel: titel, tijd: tijd });
+  });
+  Logger.log("Aantal lagen: " + lagen.length);
+  lagen.slice(0, 80).forEach(l => Logger.log("• " + l.naam + " | " + l.titel + " | tijd: " + (l.tijd.length > 100 ? l.tijd.slice(0, 50) + " … " + l.tijd.slice(-40) : l.tijd)));
+  if (!lagen.length) { Logger.log("Geen lagen herkend. Stuk met 'Layer': " + xml.slice(xml.search(/<Layer/i), xml.search(/<Layer/i) + 2500)); return; }
 
   // één waarde opvragen op de locatie, voor de temperatuurlaag (of de eerste laag)
-  const laag = lagen.find(l => /temp|t2m|2t/i.test(l.naam + l.titel)) || lagen[0];
+  const laag = lagen.find(l => /alaro/i.test(l.naam + l.titel) && /temp|t2m|2t/i.test(l.naam + l.titel)) || lagen.find(l => /temp|t2m/i.test(l.naam + l.titel)) || lagen[0];
   const tijden = laag.tijd.split(",").map(s => s.trim()).filter(Boolean);
   const t = tijden.length > 1 ? tijden[1] : (tijden[0] || "");
   const d = 0.02;
